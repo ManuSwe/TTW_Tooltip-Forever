@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Tooltip Wrangler (Forever)
+## Author: Fallen, Thomas Watts, ManuSwe
+## Version: 1.0-Forever
+## Notes: Updated for WoW Forever
+## SavedVariables: TTWState_All
+## X-Website: https://github.com/ManuSwe
+TTW_Tooltip.xml
