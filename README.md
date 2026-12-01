@@ -65,3 +65,16 @@ Reload the UI with:
 ## Status
 
 Tested and working on WoW Forever.
+
+## Known Issues
+
+- Some aura tooltips may generate a Lua taint warning on WoW Forever.
+- No major functionality issues have been observed.
+
+## TODO
+
+- [ ] Fix aura tooltip taint warnings.
+- [ ] Test all profile commands.
+- [ ] Test comparison tooltips.
+- [ ] Add screenshots.
+- [ ] Release v1.0.1 if needed.
