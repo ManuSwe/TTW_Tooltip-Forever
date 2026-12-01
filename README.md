@@ -35,10 +35,33 @@ Reload the UI with:
 
 ## Commands
 
-- /ttw enable
-- /ttw disable
-- /ttw mouse
+### Basic Commands
 
+- `/ttw enable` - Enables Tooltip Wrangler.
+- `/ttw disable` - Disables Tooltip Wrangler.
+- `/ttw help` - Shows the help menu.
+- `/ttw list` - Lists available tooltip patterns.
+- `/ttw lock` - Hides the crosshairs.
+- `/ttw unlock` - Shows the crosshairs.
+- `/ttw showname` - Toggles frame-name output in chat.
+
+### Tooltip Styles
+
+- `/ttw mouse` - Attach tooltip to the mouse cursor.
+- `/ttw crosshairs` - Attach tooltip to the crosshairs.
+- `/ttw smart` - Move tooltip toward the center of the screen.
+- `/ttw self` - Attach tooltip to the owner if possible.
+- `/ttw original` - Use Blizzard's default tooltip position.
+- `/ttw hide` - Hide tooltip on mouseover.
+
+### Profile Commands
+
+- `/ttw profile list`
+- `/ttw profile load <profile>`
+- `/ttw profile save <profile>`
+- `/ttw profile show <profile>`
+- `/ttw profile remove <profile>`
+  
 ## Status
 
 Tested and working on WoW Forever.
