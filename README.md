@@ -78,3 +78,4 @@ Tested and working on WoW Forever.
 - [ ] Test comparison tooltips.
 - [ ] Add screenshots.
 - [ ] Release v1.0.1 if needed.
+- [ ] Add a GUI for the old TTW.
