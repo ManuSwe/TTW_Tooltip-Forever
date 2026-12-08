@@ -70,6 +70,7 @@ Tested and working on WoW Forever.
 
 - Some aura tooltips may generate a Lua taint warning on WoW Forever.
 - No major functionality issues have been observed.
+- Original TTW tooltip hooks generate taint warnings on current WoW Forever client. Inherited from original addon.
 
 ## TODO
 
