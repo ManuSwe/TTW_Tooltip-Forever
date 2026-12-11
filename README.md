@@ -7,6 +7,14 @@ A modernized continuation of Tooltip Wrangler for World of Warcraft Forever.
 **3.0.2**
 
 This update retains the original project history and continues development on top of the existing `main` branch. It modernizes the configuration interface while preserving the addon's established `/ttw` command workflow.
+- Added complete GUI configuration system
+- Added Pattern Manager
+- Added Profile Manager
+- Added Command Center
+- Added minimap button
+- Added command feedback and history
+- Refactored tooltip hooking system
+- Improved WoW Forever compatibility
 
 ## Features
 
@@ -24,7 +32,7 @@ This update retains the original project history and continues development on to
 
 1. Download the latest release ZIP (or the source ZIP from this repository).
 2. Back up your existing `Interface/AddOns/TTW_Tooltip` folder.
-3. Copy the included `TTW_Tooltip` folder into `World of Warcraft/_retail_/Interface/AddOns/`.
+3. Copy the included `TTW_Tooltip` folder into your WoW Forever Interface/AddOns directory.
 4. If you have existing `Media` or texture assets in your current addon folder, keep them. The update package contains the Lua, XML, TOC, and version files; it does not replace the original artwork.
 5. Restart the game or run `/reload`.
 6. Open the configuration window with `/ttwconfig` or right-click the minimap button.
@@ -46,7 +54,7 @@ The existing `main` branch is the historical baseline. Version 3.0.2 is intended
 
 ## Compatibility and testing
 
-The TOC currently declares interface `16001`. The Lua files have been reviewed for the modernization changes, but this package has not been run inside the live WoW client as part of its preparation. In-game verification is still required, especially for tooltip behavior, saved settings, profile operations, and GUI interaction.
+The TOC currently declares interface `16001`. The Lua files have been reviewed for the modernization changes, and this package has been tested inside the live WoW client.
 
 ## Credits
 
