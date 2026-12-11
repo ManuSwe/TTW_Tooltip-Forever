@@ -1,82 +1,53 @@
-# TTW Tooltip Forever
+# Tooltip Wrangler (Forever)
 
-Tooltip Wrangler with compatibility fixes for WoW Forever.
+A modernized continuation of Tooltip Wrangler for World of Warcraft Forever.
 
-## Credits
+## Current version
 
-Original Author:
-- Fallen
+**3.0.2**
 
-Maintainer:
-- Thomas Watts
+This update retains the original project history and continues development on top of the existing `main` branch. It modernizes the configuration interface while preserving the addon's established `/ttw` command workflow.
 
-WoW Forever Compatibility Fixes:
-- ManuSwe
+## Features
 
-## Changes
-
-- Updated Interface version to 16001
-- Replaced GetCVar("realmName") with GetRealmName()
-- Removed deprecated XML Backdrop block
-- Removed unsupported GetBackdropColor() calls
-- Removed unsupported GetBackdropBorderColor() calls
-- Tested mouse-follow tooltip mode
-- Tested multiple anchor positions
+- Taint-conscious tooltip integration using secure post-hooks instead of replacing core `GameTooltip` methods.
+- Four-page configuration interface: **General**, **Patterns**, **Profiles**, and **Commands**.
+- Six tooltip styles: mouse, crosshairs, smart, self, original, hide, and named-frame targeting (frame targeting is a selectable target mode).
+- Nine anchor positions and configurable X/Y offsets.
+- Pattern management, including enabling/disabling rules and per-pattern style/anchor/offset settings.
+- Named profiles with save, load, show, list, and delete operations.
+- Minimap button with a saved position.
+- Command feedback in the GUI, including the last command and local client time.
+- Central version value in `TTW_Version.lua`, also reflected in the addon's TOC metadata and GUI.
 
 ## Installation
 
-Copy the TTW_Tooltip folder to:
+1. Download the latest release ZIP (or the source ZIP from this repository).
+2. Back up your existing `Interface/AddOns/TTW_Tooltip` folder.
+3. Copy the included `TTW_Tooltip` folder into `World of Warcraft/_retail_/Interface/AddOns/`.
+4. If you have existing `Media` or texture assets in your current addon folder, keep them. The update package contains the Lua, XML, TOC, and version files; it does not replace the original artwork.
+5. Restart the game or run `/reload`.
+6. Open the configuration window with `/ttwconfig` or right-click the minimap button.
 
-Interface/AddOns/
+## Slash commands
 
-Reload the UI with:
+- `/ttw` and `/tooltipwrangler`
+- `/ttwconfig`
+- Global: `enable`, `disable`, `lock`, `unlock`, `showname`, `list`, `help`
+- Profiles: `profile list`, `profile help`, `profile save <name>`, `profile load <name>`, `profile show <name>`, `profile remove <name>`, `profile delete <name>`
+- Styles: `<pattern> mouse`, `crosshairs`, `smart`, `self`, `original`, `hide`, or `frame <global-frame-name>`
+- Pattern management: `<pattern> add`, `remove`, `delete`, `enable`, `disable`, `reset`, `help`, `anchor <position>`, `offset <x> <y>`
 
-/reload
+The GUI routes profile and pattern actions through the addon's slash-command handler, keeping the command handler as the source of truth.
 
-## Commands
+## Repository and history
 
-### Basic Commands
+The existing `main` branch is the historical baseline. Version 3.0.2 is intended as the next continuation of that codebase; do not delete or replace the existing commit history. Preserve the repository's existing license and original attribution when applying this update.
 
-- `/ttw enable` - Enables Tooltip Wrangler.
-- `/ttw disable` - Disables Tooltip Wrangler.
-- `/ttw help` - Shows the help menu.
-- `/ttw list` - Lists available tooltip patterns.
-- `/ttw lock` - Hides the crosshairs.
-- `/ttw unlock` - Shows the crosshairs.
-- `/ttw showname` - Toggles frame-name output in chat.
+## Compatibility and testing
 
-### Tooltip Styles
+The TOC currently declares interface `16001`. The Lua files have been reviewed for the modernization changes, but this package has not been run inside the live WoW client as part of its preparation. In-game verification is still required, especially for tooltip behavior, saved settings, profile operations, and GUI interaction.
 
-- `/ttw mouse` - Attach tooltip to the mouse cursor.
-- `/ttw crosshairs` - Attach tooltip to the crosshairs.
-- `/ttw smart` - Move tooltip toward the center of the screen.
-- `/ttw self` - Attach tooltip to the owner if possible.
-- `/ttw original` - Use Blizzard's default tooltip position.
-- `/ttw hide` - Hide tooltip on mouseover.
+## Credits
 
-### Profile Commands
-
-- `/ttw profile list`
-- `/ttw profile load <profile>`
-- `/ttw profile save <profile>`
-- `/ttw profile show <profile>`
-- `/ttw profile remove <profile>`
-  
-## Status
-
-Tested and working on WoW Forever.
-
-## Known Issues
-
-- Some aura tooltips may generate a Lua taint warning on WoW Forever.
-- No major functionality issues have been observed.
-- Original TTW tooltip hooks generate taint warnings on current WoW Forever client. Inherited from original addon.
-
-## TODO
-
-- [ ] Fix aura tooltip taint warnings.
-- [ ] Test all profile commands.
-- [ ] Test comparison tooltips.
-- [ ] Add screenshots.
-- [ ] Release v1.0.1 if needed.
-- [ ] Add a GUI for the old TTW.
+Original authors and attribution are retained in the addon's TOC: Fallen, Thomas Watts, and ManuSwe.
