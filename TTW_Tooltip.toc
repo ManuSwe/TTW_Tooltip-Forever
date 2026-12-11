@@ -1,8 +1,10 @@
 ## Interface: 16001
 ## Title: Tooltip Wrangler (Forever)
 ## Author: Fallen, Thomas Watts, ManuSwe
-## Version: 1.0-Forever
-## Notes: Updated for WoW Forever
-## SavedVariables: TTWState_All
+## Version: 3.0.2
+## Notes: Taint-safe tooltip positioning with a complete modern configuration GUI
+## SavedVariables: TTWState_All, TTW_MinimapAngle
 ## X-Website: https://github.com/ManuSwe/TTW_Tooltip-Forever
+TTW_Version.lua
 TTW_Tooltip.xml
+TTW_Config.lua

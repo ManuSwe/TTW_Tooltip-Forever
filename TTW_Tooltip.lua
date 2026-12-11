@@ -97,7 +97,7 @@ else --Default translation - ENGLISH
 	TTW_LOADCONFIG_STRING = "Tooltip Wrangler: Loaded configuration for %s.";
 	TTW_SAVECONFIG_STRING = "Tooltip Wrangler: %s configuration saved as %s.";
 	TTW_HELP_MSGS = {
-		"Tooltip Wrangler: Valid command list \(use /ttw <|cff772377command|r>\)", --1
+		"Tooltip Wrangler: Valid command list (use /ttw <|cff772377command|r>)", --1
 		"  |cff772377disable|r: |cffff0000Disables|r TooltipWrangler.",
 		"  |cff772377enable|r: |cff00ff00Enables|r TooltipWrangler.",
 		"  |cff772377help|r: Lists valid TooltipWrangler |cff772377commands|r.",
@@ -106,14 +106,14 @@ else --Default translation - ENGLISH
 		"  |cff772377profile|r: See Below for profile commands.",
 		"  |cff772377showname|r: Toggles output of frame names in General chat window.",
 		"  |cff772377unlock|r: Shows the crosshairs.", --9
-		"Profile commands: \(use /ttw profile <|cff007777command|r>\)", --10
+		"Profile commands: (use /ttw profile <|cff007777command|r>)", --10
 		"  |cff007777help|r: Shows this help section.", --11
 		"  |cff007777list|r: Lists available profiles.",
 		"  |cff007777load|r <|cff772277profile|r>: Loads specified profile.",
 		"  |cff007777save|r <|cff772277profile|r>: Saves profile. Must be a string.",
 		"  |cff007777show|r <|cff772277profile|r>: Shows profile settings. (spammy)",
 		"  |cff007777remove|r or |cff007777delete|r <|cff772277profile|r>: Removes the profile.", --16
-		"Available tooltip styles: \(use /ttw <|cff0000ffpattern|r> <|cff00ff00style|r>\)", --17
+		"Available tooltip styles: (use /ttw <|cff0000ffpattern|r> <|cff00ff00style|r>)", --17
 		"  |cff00ff00crosshairs|r: Tooltip will stick to the crosshairs.",
 		"  |cff00ff00frame|r <frame>: Tooltip will anchor to the frame specified.",
 		"  |cff007777help|r: Shows this help section.",
@@ -122,7 +122,7 @@ else --Default translation - ENGLISH
 		"  |cff00ff00original|r: Default position and orientation.",
 		"  |cff00ff00self|r: Attaches tooltip to owner if able.", --23
 		"  |cff00ff00smart|r: Tooltip shifts to center screen.", --24
-		"Miscellaneous commands: \(use /ttw <|cff0000ffpattern|r> <|cff007777command|r>\)", --25
+		"Miscellaneous commands: (use /ttw <|cff0000ffpattern|r> <|cff007777command|r>)", --25
 		"  |cff007777add|r: Adds the pattern.",
 		"  |cff007777anchor|r <position>: Sets the corner tooltip anchors from.", --28
 		"  |cff007777disable|r: |cffff0000Disables|r the pattern.",
@@ -190,13 +190,13 @@ local TTW_ANCHOR_INFO = {
 	{ "CENTER", "CENTER", 0, 0, "", "" },
 };
 
---Saved functions
-local oldGameTooltipHide;
-local oldGameTooltipSetOwner;
-local oldGameTooltipSetPoint;
---local oldGameTooltipSetAnchorType;
-local oldGameTooltipGetAnchorType;
+-- Keep references to Blizzard's original methods. Never replace these methods:
+-- direct method replacement taints Blizzard's tooltip/cooldown tooltip call chain.
+local oldGameTooltipSetPoint = GameTooltip.SetPoint
 
+local TTW_HooksRegistered = false
+local TTW_InternalPositioning = false
+local TTW_ISHOOKED_ENABLED = false
 local isRequestingOrig = false;
 local savedDCF = DEFAULT_CHAT_FRAME.AddMessage;
 local function print(...)
@@ -346,192 +346,396 @@ local function TTW_ClearOwnedAndHovering()
 end
 
 local TTW_LASTFRAME = nil;
---addons could call only SetPoint or only SetOwner, or both in either order, usually SetOwner first
-local function TTW_TooltipSetPoint(tooltip, tAnchor, frame, fAnchor, x, y)
-	--if SetPoint gets called before SetOwner, call SetOwner
-	frame = (type(frame) == "string" and getglobal(frame) or frame);
-	if( isRequestingOrig ) then
-		return oldGameTooltipSetPoint(tooltip, tAnchor, frame, fAnchor, x, y);
-	else
-		TTW_TooltipSetOwner(tooltip, frame, tAnchor, x, y);
-	end
+-- Blizzard may call SetPoint several times while building a tooltip anchor.
+-- Never reposition from a SetPoint hook: defer our work until the next frame,
+-- after Blizzard's complete SetOwner/SetDefaultAnchor sequence has finished.
+local TTW_ApplyTooltipSettings
+local TTW_PendingTooltipOwner
+local TTW_PendingAnchorStyle
+local TTW_PendingX
+local TTW_PendingY
+local TTW_PendingAlpha
 
-	--original style lets the frame set it's own points
-	if( isRequestingOrig ) then
-		return oldGameTooltipSetPoint(tooltip, tAnchor, frame, fAnchor, x, y);
-	elseif( TTW_SAVESTATE.SetPoint ) then
-		local tsp = TTW_SAVESTATE.SetPoint;
-		return oldGameTooltipSetPoint(tooltip, tsp[1], tsp[2], tsp[3], tsp[4], tsp[5]);
-	end
+local function TTW_ApplyPendingTooltipSettings(frame, elapsed)
+    frame:SetScript("OnUpdate", nil)
+    local owner = TTW_PendingTooltipOwner
+    local anchorStyle = TTW_PendingAnchorStyle
+    local x = TTW_PendingX
+    local y = TTW_PendingY
+    local alpha = TTW_PendingAlpha
+    TTW_PendingTooltipOwner = nil
+    TTW_PendingAnchorStyle = nil
+    TTW_PendingX = nil
+    TTW_PendingY = nil
+    TTW_PendingAlpha = nil
+
+    if TTWState and TTWState.Enabled and GameTooltip:IsShown() and owner then
+        TTW_ApplyTooltipSettings(GameTooltip, owner, anchorStyle, x, y)
+    end
+    -- Restore the alpha only after the tooltip has its final anchor. This
+    -- prevents the one-frame Blizzard-position flash on ordinary item slots.
+    if alpha and GameTooltip then
+        GameTooltip:SetAlpha(alpha)
+    end
 end
 
---stub declaration above, actual function below
-function TTW_TooltipSetOwner(tooltip, parent, anchorStyle, x, y)
-	--if no tooltip or no parent, then just set what was sent and bug out.
-	TTW_SAVESTATE.SetPoint = nil;
-	if( (not tooltip) or (not parent) ) then
-		tooltip:ClearAllPoints();
-		return oldGameTooltipSetOwner(tooltip, parent, anchorStyle, x, y);
-	end
-
-	--could blow up here if parent is nil, etc
-	local pType = type(parent);
-	--not all valid objects have GetName, such as AceOO objects, in those cases use tostring or nil
-	local pStr = (pType == "string" and parent or (parent.GetName and parent:GetName() or nil));
-	local settings, whatIs = TTW_TooltipRetrieveSettings(pStr);
-	if( not settings ) then
-		settings, whatIs = TTW_TooltipRetrieveSettings("DEFAULTFILTER");
-	end
-
-	if( TTW_SAVESTATE.ShowFrameName ) then
-		if( pStr ~= nil ) then
-			print("Frame name is |cff0000ff"..pStr.."|r");
-		else
-			print("|cffff0000Frame is not named|r");
-		end
-	end
-
-	TTW_SAVESTATE.tooltip = tooltip;
-	TTW_UpdateListener:SetScript("OnUpdate", TTW_PT_ANCHOR_ALPHA_HIDE);
-	TTW_ClearOwnedAndHovering();
-
-	if( settings.AnchorType == TTW_BLIZZARDANCHOR ) then
-		tooltip:ClearAllPoints();
-		isRequestingOrig = true;
-		return oldGameTooltipSetOwner(tooltip, parent, anchorStyle, x, y);
-	end
-
-	local scale = tooltip:GetEffectiveScale();
-	local anchorA, flip = settings.Anchor, nil;
-	TTW_SAVESTATE.uiscale = scale;
-	TTW_SAVESTATE.anchor = TTW_ANCHOR_INFO[anchorA];
-	TTW_SAVESTATE.xOffset = (settings.XOffset or 0);
-	TTW_SAVESTATE.yOffset = (settings.YOffset or 0);
-
-	--don't expect an X or Y, may have been phased out
-	oldGameTooltipSetOwner(tooltip, parent, "ANCHOR_NONE", x, y);
-	isRequestingOrig = false;
-
-	--BOTTOMRIGHT appears do be the default blizzard anchor
-	if( not anchorStyle ) then
-		anchorStyle = "ANCHOR_BOTTOMRIGHT";
-	end
-
-	local xPos =  (settings.XOffset or 0) / scale;
-	local yPos =  (settings.YOffset or 0) / scale;
-	if( settings.AnchorType == TTW_HIDETT ) then
-		tooltip:Hide();
-	elseif( settings.AnchorType == TTW_TARGET ) then
-		flip = TTW_ANCHOR_INFO[anchorA][2];
-		local athX = TTW_ANCHOR_INFO[anchorA][3];
-		local athY = TTW_ANCHOR_INFO[anchorA][4];
-		local ancX = TTW_ANCHOR_INFO[anchorA][5];
-		local ancY = TTW_ANCHOR_INFO[anchorA][6];
-		anchorA = TTW_ANCHOR_INFO[anchorA][1];
-
-		tooltip:ClearAllPoints();
-		oldGameTooltipSetPoint(tooltip, anchorA, settings.Target, flip, xPos, yPos);
-		TTW_SAVESTATE.SetPoint = { anchorA, settings.Target, flip, xPos, yPos };
-	elseif( settings.AnchorType == TTW_SMARTANCHOR ) then
-		local target = nil;
-		flip = TTW_ANCHOR_INFO[anchorA][2];
-		local athX = TTW_ANCHOR_INFO[anchorA][3];
-		local athY = TTW_ANCHOR_INFO[anchorA][4];
-		local ancX = TTW_ANCHOR_INFO[anchorA][5];
-		local ancY = TTW_ANCHOR_INFO[anchorA][6];
-
-		target = parent;
-
-		if( target ~= nil ) then
-			local leftOwn = target:GetLeft();
-			local rightOwn = target:GetRight();
-			local topOwn = target:GetTop();
-			local bottomOwn = target:GetBottom();
-			local UIhorizontal = (UIParent:GetRight() + UIParent:GetLeft()) / 2;
-			local UIvertical   = (UIParent:GetTop() + UIParent:GetBottom()) / 2;
-			--anchor position check
-			if( athX == -1 ) then
-				if( xPos + rightOwn > UIhorizontal ) then --right side check, UIright
-					ancX = "RIGHT";
-					--xPos = 0;
-				end
-			elseif( athX == 1 ) then
-				if( xPos + leftOwn < UIhorizontal ) then --left side check, UIleft
-					ancX = "LEFT";
-					--xPos = 0;
-				end
-			elseif( athX == 0 ) then
-				if( xPos + leftOwn < UIhorizontal ) then --left side check, UIleft
-					ancX = "LEFT";
-					--xPos = 0;
-				end
-				if( xPos + rightOwn > UIhorizontal ) then --right side check, UIright
-					ancX = "RIGHT";
-					--xPos = 0;
-				end
-			end
-			if( athY == -1 ) then
-				if( yPos + topOwn > UIvertical ) then --top side check, UItop
-					ancY = "TOP";
-					--yPos = 0;
-				end
-			elseif( athY == 1 ) then
-				if( yPos + bottomOwn < UIvertical ) then --bottom side check, UIbottom
-					ancY = "BOTTOM";
-					--yPos = 0;
-				end
-			elseif( athY == 0 ) then
-				if( yPos + bottomOwn < UIvertical ) then --bottom side check, UIbottom
-					ancY = "BOTTOM";
-					--yPos = 0;
-				end
-				if( yPos + topOwn > UIvertical ) then --top side check, UItop
-					ancY = "TOP";
-					--yPos = 0;
-				end
-			end
-		end
-		anchorA = ancY .. ancX;
-		for key, value in ipairs(TTW_ANCHOR_INFO) do
-			if( value[1] == anchorA ) then
-				flip = value[2];
-				break;
-			end
-		end
-
-		tooltip:ClearAllPoints();
-		oldGameTooltipSetPoint(tooltip, anchorA, parent, flip, xPos, yPos);
-		TTW_SAVESTATE.SetPoint = { anchorA, parent, flip, xPos, yPos };
-	elseif( settings.AnchorType == TTW_SELFANCHOR ) then
-		flip = TTW_ANCHOR_INFO[anchorA][2];
-		local athX = TTW_ANCHOR_INFO[anchorA][3];
-		local athY = TTW_ANCHOR_INFO[anchorA][4];
-		local ancX = TTW_ANCHOR_INFO[anchorA][5];
-		local ancY = TTW_ANCHOR_INFO[anchorA][6];
-		anchorA = TTW_ANCHOR_INFO[anchorA][1];
-
-		tooltip:ClearAllPoints();
-		oldGameTooltipSetPoint(tooltip, anchorA, parent, flip, xPos, yPos);
-		TTW_SAVESTATE.SetPoint = { anchorA, parent, flip, xPos, yPos };
-	elseif(settings.AnchorType == TTW_MOUSE) then
-		--mouse positioning setup, SetPoint in OnUpdate listener
-		TTW_ISHOVERING = true;
-		TTW_SAVESTATE.xPos = -1;
-		TTW_SAVESTATE.yPos = -1;
-		TTW_UpdateListener:SetScript("OnUpdate", TTW_PT_ANCHOR_MOUSE);
-	else --if(settings.AnchorType == TTW_CROSSHAIRS) then --crosshairs
-		anchorA = TTW_ANCHOR_INFO[anchorA][1];
-
-		tooltip:ClearAllPoints();
-		oldGameTooltipSetPoint(tooltip, anchorA, "TTW_RecticleFrame", "CENTER", xPos, yPos);
-		TTW_SAVESTATE.SetPoint = { anchorA, "TTW_RecticleFrame", "CENTER", xPos, yPos };
-	end
-	tooltip.default = 1;
+local function TTW_IsCharacterEquipmentSlot(parent)
+    if not parent or not parent.GetName then
+        return false
+    end
+    local name = parent:GetName()
+    -- Character paper-doll equipment slots (head, shoulders, rings, weapons, etc.).
+    return name and name:match("^Character.*Slot$") ~= nil
 end
 
---only called currently when comparing items in the auction house
-local function TTW_TooltipGetAnchorType(frame, anchor, x, y)
-	return false;
+local function TTW_IsBlizzardManagedOwner(parent)
+    if not parent or not parent.GetName then
+        return false
+    end
+
+    local name = parent:GetName()
+    if not name then
+        return false
+    end
+
+    -- Blizzard refreshes several built-in tooltip owners (action buttons and
+    -- unit frames) and reapplies GameTooltip's default anchor during updates.
+    -- TTW must not leave a custom anchor attached to these frames.
+    return name:match("^ActionButton%d+$")
+        -- Shaman totem / legacy multi-cast action bar buttons.
+        or name:match("^MultiCastActionButton%d+$")
+        or name:match("^MultiCastSlotButton%d+$")
+        -- Totem / multi-cast flyout spell buttons.
+        or name:match("^MultiCastFlyoutButton%d+$")
+        -- Main menu and the other Blizzard micro-menu buttons.
+        or name:match("^.*MicroButton$")
+        or name:match("^MultiBar.*Button%d+$")
+        or name:match("^StanceButton%d+$")
+        or name:match("^PetActionButton%d+$")
+        or name:match("^PossessButton%d+$")
+        or name:match("^OverrideActionBarButton%d+$")
+        or name:match("^ExtraActionButton%d*$")
+        or name:match("^ZoneAbilityFrame")
+        or name == "PlayerFrame"
+        or name == "TargetFrame"
+        or name == "FocusFrame"
+        or name == "TargetFrameToT"
+        or name:match("^PartyMemberFrame%d+$")
+        or name:match("^CompactPartyFrame%d+$")
+        or name:match("^CompactRaidFrame%d+$")
+        or name:match("^Boss%d+TargetFrame$")
+        or name:match("^ArenaEnemyFrame%d+$")
+end
+
+local function TTW_TooltipSetOwnerHook(tooltip, parent, anchorStyle, x, y)
+    if not TTWState or not TTWState.Enabled then
+        return
+    end
+
+    TTW_SAVESTATE.owner = parent
+
+    -- Keep Blizzard's native placement for Character-frame equipment slots
+    -- unless this specific slot is explicitly configured for Crosshairs.
+    -- This avoids the one-frame jump/flicker caused by repeatedly re-anchoring
+    -- paper-doll item tooltips while preserving the Crosshairs option.
+    if TTW_IsCharacterEquipmentSlot(parent) then
+        local ownerName = parent:GetName()
+        local slotSettings = TTW_TooltipRetrieveSettings(ownerName)
+        if not slotSettings then
+            slotSettings = TTW_TooltipRetrieveSettings("DEFAULTFILTER")
+        end
+        if not slotSettings or slotSettings.AnchorType ~= TTW_CROSSHAIRS then
+            return
+        end
+    end
+
+    if TTW_IsBlizzardManagedOwner(parent) then
+        -- This hook runs from inside Blizzard's GameTooltip_SetDefaultAnchor.
+        -- Remove TTW's previous point *before* Blizzard calls SetPoint itself.
+        -- The secure post-hook on GameTooltip_SetDefaultAnchor reapplies TTW's
+        -- chosen mode after Blizzard has finished establishing its default.
+        tooltip:ClearAllPoints()
+        TTW_PendingTooltipOwner = nil
+        TTW_PendingAnchorStyle = nil
+        TTW_PendingX = nil
+        TTW_PendingY = nil
+        TTW_PendingAlpha = nil
+        TTW_UpdateListener:SetScript("OnUpdate", nil)
+        return
+    end
+
+    -- SetOwner is a secure post-hook, so Blizzard may already have assigned
+    -- its temporary anchor. Hide that intermediate placement visually until
+    -- the deferred TTW placement is complete.
+    TTW_PendingAlpha = TTW_PendingAlpha or tooltip:GetAlpha()
+    tooltip:SetAlpha(0)
+    TTW_PendingTooltipOwner = parent
+    TTW_PendingAnchorStyle = anchorStyle
+    TTW_PendingX = x
+    TTW_PendingY = y
+    TTW_UpdateListener:SetScript("OnUpdate", TTW_ApplyPendingTooltipSettings)
+end
+
+local function TTW_TooltipHideHook(tooltip)
+    if TTW_UpdateListener then
+        TTW_UpdateListener:SetScript("OnUpdate", nil)
+    end
+    TTW_PendingTooltipOwner = nil
+    TTW_PendingAnchorStyle = nil
+    TTW_PendingX = nil
+    TTW_PendingY = nil
+    if TTW_PendingAlpha and tooltip then
+        tooltip:SetAlpha(TTW_PendingAlpha)
+    end
+    TTW_PendingAlpha = nil
+    TTW_ClearOwnedAndHovering()
+    isRequestingOrig = false
+    TTW_LASTFRAME = nil
+    TTW_SAVESTATE.owner = nil
+end
+
+local function TTW_RegisterTooltipHooks()
+    if TTW_HooksRegistered then
+        return
+    end
+
+    if not hooksecurefunc then
+        print("Tooltip Wrangler: secure tooltip hooks are unavailable; addon positioning was not enabled.")
+        return
+    end
+
+    -- Deliberately do not hook SetPoint. Blizzard can call it repeatedly while
+    -- establishing the tooltip's default anchor; moving it from that hook can
+    -- create an anchor-family connection error for every action button.
+    hooksecurefunc(GameTooltip, "SetOwner", TTW_TooltipSetOwnerHook)
+    hooksecurefunc(GameTooltip, "Hide", TTW_TooltipHideHook)
+
+    -- Unit frames and action buttons call this Blizzard helper again while
+    -- refreshing their tooltip. Reposition only after Blizzard has completed
+    -- its SetPoint call; doing it from SetOwner is too early and leaves the
+    -- tooltip in conflict with the next Blizzard anchor update.
+    if type(GameTooltip_SetDefaultAnchor) == "function" then
+        hooksecurefunc("GameTooltip_SetDefaultAnchor", function(tooltip, parent)
+            if not TTWState or not TTWState.Enabled or tooltip ~= GameTooltip or not parent then
+                return
+            end
+
+            -- Blizzard also reapplies its default anchor for ordinary item
+            -- slots (including CharacterFrame equipment slots). Treat this
+            -- helper as the final word for every owner, not only action bars.
+            -- Cancel a pending SetOwner update so the two placements cannot
+            -- alternate on successive frames.
+            TTW_PendingTooltipOwner = nil
+            TTW_PendingAnchorStyle = nil
+            TTW_PendingX = nil
+            TTW_PendingY = nil
+            if TTW_UpdateListener then
+                TTW_UpdateListener:SetScript("OnUpdate", nil)
+            end
+            if TTW_PendingAlpha then
+                tooltip:SetAlpha(TTW_PendingAlpha)
+                TTW_PendingAlpha = nil
+            end
+            TTW_ApplyTooltipSettings(tooltip, parent, nil, nil, nil)
+        end)
+    end
+
+    TTW_HooksRegistered = true
+end
+
+-- Convert a frame-relative anchor point into UIParent coordinates. This lets
+-- Smart keep its visual relationship to the owner without anchoring GameTooltip
+-- to that owner (which can conflict with Blizzard's subsequent default anchor).
+local function TTW_GetPointOnUIParent(frame, point)
+    if not frame or not frame.GetLeft then return nil end
+    local left, right = frame:GetLeft(), frame:GetRight()
+    local bottom, top = frame:GetBottom(), frame:GetTop()
+    if not left or not right or not bottom or not top then return nil end
+
+    local horizontal = point:match("LEFT") and left
+        or point:match("RIGHT") and right
+        or (left + right) / 2
+    local vertical = point:match("TOP") and top
+        or point:match("BOTTOM") and bottom
+        or (bottom + top) / 2
+
+    local uiLeft = UIParent:GetLeft() or 0
+    local uiBottom = UIParent:GetBottom() or 0
+    -- Frame:GetLeft/GetRight/GetTop/GetBottom already return coordinates
+    -- in the UI coordinate space. Dividing by UIParent's effective scale here
+    -- applies the scale a second time and sends Smart tooltips too far away.
+    return horizontal - uiLeft, vertical - uiBottom
+end
+
+-- This runs after Blizzard has set the tooltip owner. It changes only the
+-- tooltip's points and never changes the return value or replaces Blizzard APIs.
+TTW_ApplyTooltipSettings = function(tooltip, parent, anchorStyle, x, y)
+    if not tooltip then
+        return
+    end
+
+    if not parent then
+        TTW_SAVESTATE.owner = nil
+        return
+    end
+
+    local pType = type(parent)
+    local parentFrame = parent
+    if pType == "string" then
+        parentFrame = _G[parent] or (getglobal and getglobal(parent))
+    end
+    if not parentFrame then
+        return
+    end
+
+    local pStr = (pType == "string" and parent or (parentFrame.GetName and parentFrame:GetName() or nil))
+    local settings, whatIs = TTW_TooltipRetrieveSettings(pStr)
+    if not settings then
+        settings, whatIs = TTW_TooltipRetrieveSettings("DEFAULTFILTER")
+    end
+    if not settings then
+        return
+    end
+
+    -- For Character equipment slots, do not touch Blizzard's anchor unless
+    -- Crosshairs was deliberately selected. Returning here leaves the native
+    -- tooltip placement intact and prevents the paper-doll flicker.
+    if TTW_IsCharacterEquipmentSlot(parentFrame) and settings.AnchorType ~= TTW_CROSSHAIRS then
+        TTW_SAVESTATE.tooltip = tooltip
+        TTW_SAVESTATE.owner = parentFrame
+        TTW_UpdateListener:SetScript("OnUpdate", TTW_PT_ANCHOR_ALPHA_HIDE)
+        TTW_ClearOwnedAndHovering()
+        return
+    end
+
+    if TTW_SAVESTATE.ShowFrameName then
+        if pStr ~= nil then
+            print("Frame name is |cff0000ff"..pStr.."|r")
+        else
+            print("|cffff0000Frame is not named|r")
+        end
+    end
+
+    TTW_SAVESTATE.tooltip = tooltip
+    TTW_SAVESTATE.owner = parentFrame
+    TTW_UpdateListener:SetScript("OnUpdate", TTW_PT_ANCHOR_ALPHA_HIDE)
+    TTW_ClearOwnedAndHovering()
+
+    if settings.AnchorType == TTW_BLIZZARDANCHOR then
+        TTW_SAVESTATE.SetPoint = nil
+        return
+    end
+
+    local scale = tooltip:GetEffectiveScale()
+    if not scale or scale == 0 then scale = 1 end
+    local anchorIndex = settings.Anchor or 4
+    local anchorInfo = TTW_ANCHOR_INFO[anchorIndex] or TTW_ANCHOR_INFO[4]
+    TTW_SAVESTATE.uiscale = scale
+    TTW_SAVESTATE.anchor = anchorInfo
+    TTW_SAVESTATE.xOffset = settings.XOffset or 0
+    TTW_SAVESTATE.yOffset = settings.YOffset or 0
+
+    local xPos = (settings.XOffset or 0) / scale
+    local yPos = (settings.YOffset or 0) / scale
+
+    TTW_InternalPositioning = true
+
+    if settings.AnchorType == TTW_HIDETT then
+        tooltip:Hide()
+    elseif settings.AnchorType == TTW_MOUSE then
+        TTW_ISHOVERING = true
+        TTW_SAVESTATE.xPos = -1
+        TTW_SAVESTATE.yPos = -1
+        TTW_UpdateListener:SetScript("OnUpdate", TTW_PT_ANCHOR_MOUSE)
+    else
+        local anchorPoint, relativePoint, relativeFrame
+
+        if settings.AnchorType == TTW_TARGET then
+            relativeFrame = settings.Target and (_G[settings.Target] or (getglobal and getglobal(settings.Target)))
+            if not relativeFrame then
+                relativeFrame = parentFrame
+            end
+            anchorPoint = anchorInfo[1]
+            relativePoint = anchorInfo[2]
+        elseif settings.AnchorType == TTW_SMARTANCHOR then
+            local flip = anchorInfo[2]
+            local athX, athY = anchorInfo[3], anchorInfo[4]
+            local ancX, ancY = anchorInfo[5], anchorInfo[6]
+            local leftOwn, rightOwn = parentFrame:GetLeft(), parentFrame:GetRight()
+            local topOwn, bottomOwn = parentFrame:GetTop(), parentFrame:GetBottom()
+            local uiLeft, uiRight = UIParent:GetLeft(), UIParent:GetRight()
+            local uiTop, uiBottom = UIParent:GetTop(), UIParent:GetBottom()
+            local uiHorizontal = ((uiRight or 0) + (uiLeft or 0)) / 2
+            local uiVertical = ((uiTop or 0) + (uiBottom or 0)) / 2
+
+            if athX == -1 and rightOwn and xPos + rightOwn > uiHorizontal then ancX = "RIGHT"
+            elseif athX == 1 and leftOwn and xPos + leftOwn < uiHorizontal then ancX = "LEFT"
+            elseif athX == 0 then
+                if leftOwn and xPos + leftOwn < uiHorizontal then ancX = "LEFT" end
+                if rightOwn and xPos + rightOwn > uiHorizontal then ancX = "RIGHT" end
+            end
+            if athY == -1 and topOwn and yPos + topOwn > uiVertical then ancY = "TOP"
+            elseif athY == 1 and bottomOwn and yPos + bottomOwn < uiVertical then ancY = "BOTTOM"
+            elseif athY == 0 then
+                if bottomOwn and yPos + bottomOwn < uiVertical then ancY = "BOTTOM" end
+                if topOwn and yPos + topOwn > uiVertical then ancY = "TOP" end
+            end
+            anchorPoint = (ancY or "") .. (ancX or "")
+            -- The center anchor has no horizontal/vertical suffix. Keep the
+            -- configured anchor rather than passing an empty point to SetPoint.
+            if anchorPoint == "" then
+                anchorPoint = anchorInfo[1]
+            end
+            relativePoint = flip
+            for _, info in ipairs(TTW_ANCHOR_INFO) do
+                if info[1] == anchorPoint then
+                    relativePoint = info[2]
+                    break
+                end
+            end
+            -- For ordinary owners, retain the original addon's direct
+            -- owner-relative Smart anchor. Blizzard-managed frames can reject
+            -- that relationship (anchor-family restrictions), so only those
+            -- use the UIParent-coordinate fallback.
+            if TTW_IsBlizzardManagedOwner(parentFrame) then
+                local ownerX, ownerY = TTW_GetPointOnUIParent(parentFrame, relativePoint)
+                if ownerX and ownerY then
+                    xPos = ownerX + xPos
+                    yPos = ownerY + yPos
+                    -- ownerX/ownerY are measured from UIParent's bottom-left.
+                    -- The relative point must therefore also be BOTTOMLEFT;
+                    -- keeping the owner's opposite point here offsets the
+                    -- tooltip from the wrong screen edge (usually top-right).
+                    relativeFrame = UIParent
+                    relativePoint = "BOTTOMLEFT"
+                else
+                    TTW_InternalPositioning = false
+                    return
+                end
+            else
+                relativeFrame = parentFrame
+            end
+        elseif settings.AnchorType == TTW_SELFANCHOR then
+            anchorPoint = anchorInfo[1]
+            relativePoint = anchorInfo[2]
+            relativeFrame = parentFrame
+        else -- Crosshairs
+            anchorPoint = anchorInfo[1]
+            relativePoint = "CENTER"
+            relativeFrame = TTW_RecticleFrame
+        end
+
+        tooltip:ClearAllPoints()
+        if oldGameTooltipSetPoint then
+            oldGameTooltipSetPoint(tooltip, anchorPoint, relativeFrame, relativePoint, xPos, yPos)
+        else
+            tooltip:SetPoint(anchorPoint, relativeFrame, relativePoint, xPos, yPos)
+        end
+        TTW_SAVESTATE.SetPoint = { anchorPoint, relativeFrame, relativePoint, xPos, yPos }
+    end
+
+    TTW_InternalPositioning = false
+    tooltip.default = 1
 end
 
 local function TTW_Reset(parent)
@@ -555,68 +759,46 @@ local function TTW_Reset(parent)
 	end
 end
 
-local function TTW_TooltipHide(frame)
-	TTW_UpdateListener:SetScript("OnUpdate", nil);
-	oldGameTooltipHide(frame);
-	TTW_ClearOwnedAndHovering();
-	isRequestingOrig = false;
-	TTW_LASTFRAME = nil;
-end
-
 local function TTW_TooltipEnableAddOn(override)
-	if( TTWState.Enabled and not override ) then
-		return;
-	end
-	GameTooltip:Hide();
-	TTWState.Enabled = true;
-	if( TTWState.Lock ) then
-		TTW_RecticleFrame:Hide();
-	else
-		TTW_RecticleFrame:Show();
-	end
-	if( GameTooltip.Hide ~= TTW_TooltipHide ) then
-		oldGameTooltipHide = GameTooltip.Hide;
-		GameTooltip.Hide = TTW_TooltipHide;
-	end
-	if( GameTooltip.SetOwner ~= TTW_TooltipSetOwner ) then
-		oldGameTooltipSetOwner = GameTooltip.SetOwner;
-		GameTooltip.SetOwner = TTW_TooltipSetOwner;
-	end
-	if( GameTooltip.SetPoint ~= TTW_TooltipSetPoint ) then
-		oldGameTooltipSetPoint = GameTooltip.SetPoint;
-		GameTooltip.SetPoint = TTW_TooltipSetPoint;
-	end
-	if( GameTooltip.GetAnchorType ~= TTW_TooltipGetAnchorType ) then
-		oldGameTooltipGetAnchorType = GameTooltip.GetAnchorType;
-		GameTooltip.GetAnchorType = TTW_TooltipGetAnchorType;
-	end
-	print(TTW_ENABLE_MSG);
+    if TTWState.Enabled and not override then
+        return
+    end
+    TTWState.Enabled = true
+    TTW_RegisterTooltipHooks()
+    if TTWState.Lock then
+        TTW_RecticleFrame:Hide()
+    else
+        TTW_RecticleFrame:Show()
+    end
+    GameTooltip:Hide()
+    print(TTW_ENABLE_MSG)
 end
 
 local function TTW_TooltipDisableAddOn(override)
-	if( not TTWState.Enabled and not override ) then
-		return;
-	end
-	GameTooltip:Hide();
-	TTWState.Enabled = false;
-	TTW_RecticleFrame:Hide();
-	if( GameTooltip.Hide == TTW_TooltipHide ) then
-		GameTooltip.Hide = oldGameTooltipHide;
-		oldGameTooltipHide = nil;
-	end
-	if( GameTooltip.SetOwner == TTW_TooltipSetOwner ) then
-		GameTooltip.SetOwner = oldGameTooltipSetOwner;
-		oldGameTooltipSetOwner = nil;
-	end
-	if( GameTooltip.SetPoint == TTW_TooltipSetPoint ) then
-		GameTooltip.SetPoint = oldGameTooltipSetPoint;
-		oldGameTooltipSetPoint = nil;
-	end
-	if( GameTooltip.GetAnchorType == TTW_TooltipGetAnchorType ) then
-		GameTooltip.GetAnchorType = oldGameTooltipGetAnchorType;
-		oldGameTooltipGetAnchorType = nil;
-	end
-	print(TTW_DISABLE_MSG);
+    if not TTWState.Enabled and not override then
+        return
+    end
+    TTWState.Enabled = false
+    TTW_RecticleFrame:Hide()
+    GameTooltip:Hide()
+    TTW_UpdateListener:SetScript("OnUpdate", nil)
+    TTW_ClearOwnedAndHovering()
+    TTW_SAVESTATE.owner = nil
+    print(TTW_DISABLE_MSG)
+end
+
+function TTW_EnableFromGUI(isEnabled)
+    if isEnabled then
+        TTW_TooltipEnableAddOn(true)
+    else
+        TTW_TooltipDisableAddOn(true)
+    end
+    TTWState.Enabled = not not isEnabled
+    TTW_TooltipSaveConfiguration()
+end
+
+function TTW_SaveFromGUI()
+    TTW_TooltipSaveConfiguration()
 end
 
 local function TTW_PrintProfilePattern(profile, pattern)
@@ -1099,19 +1281,22 @@ end
 function TTW_PT_ANCHOR_MOUSE(frame, elapsed)
 	TTW_PT_ANCHOR_ALPHA_HIDE(frame, elapsed);
 	if( TTW_ISHOVERING ) then -- mouse positioning
+		local tooltip = TTW_SAVESTATE.tooltip;
+		if not tooltip or not tooltip:IsShown() then return; end
 		local xPos, yPos = GetCursorPosition();
-		--if cursor didn't move, do nothing
-		if( xPos ~= TTW_SAVESTATE.xPos or yPos ~= TTW_SAVESTATE.yPos ) then
-			local tooltip = TTW_SAVESTATE.tooltip;
-			local uiscale = TTW_SAVESTATE.uiscale;
-
-			TTW_SAVESTATE.xPos = xPos;
-			TTW_SAVESTATE.yPos = yPos;
-			xPos = (xPos + TTW_SAVESTATE.xOffset) / uiscale;
-			yPos = (yPos + TTW_SAVESTATE.yOffset) / uiscale;
-			tooltip:ClearAllPoints();
-			oldGameTooltipSetPoint(tooltip, TTW_SAVESTATE.anchor[1], "UIParent", "BOTTOMLEFT", xPos, yPos);
-		end
+		local uiscale = TTW_SAVESTATE.uiscale or 1;
+		-- Blizzard can refresh item-slot tooltips and restore its default point
+		-- even when the cursor has not moved. Reassert the Mouse anchor each
+		-- frame so that a stationary cursor cannot leave the tooltip at Blizzard's
+		-- position. The anchor is UIParent-relative, avoiding owner-family links.
+		TTW_SAVESTATE.xPos = xPos;
+		TTW_SAVESTATE.yPos = yPos;
+		xPos = (xPos + (TTW_SAVESTATE.xOffset or 0)) / uiscale;
+		yPos = (yPos + (TTW_SAVESTATE.yOffset or 0)) / uiscale;
+		TTW_InternalPositioning = true;
+		tooltip:ClearAllPoints();
+		oldGameTooltipSetPoint(tooltip, TTW_SAVESTATE.anchor[1], UIParent, "BOTTOMLEFT", xPos, yPos);
+		TTW_InternalPositioning = false;
 	end
 	return;
 end
@@ -1150,6 +1335,14 @@ function TTW_TooltipOnLoad(frame)
 	SLASH_TTW1 = "/tooltipwrangler";
 	SLASH_TTW2 = "/ttw";
 	SlashCmdList["TTW"] = TTW_SlashCommandHandler;
+
+	SLASH_TTWCONFIG1 = "/ttwconfig";
+	SlashCmdList["TTWCONFIG"] = function()
+		TTW_CreateConfigUI()
+		if not TTW_ConfigFrame:IsShown() then
+			TTW_ToggleConfigUI()
+		end
+	end;
 
 	frame:SetScript("OnEvent", TTW_TooltipOnEvent);
 	frame:RegisterEvent("PLAYER_LOGIN");
